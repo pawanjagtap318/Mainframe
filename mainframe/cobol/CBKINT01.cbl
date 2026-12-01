@@ -2,15 +2,15 @@
        PROGRAM-ID. CBKINT01.
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       EXEC SQL INCLUDE SQLCA END-EXEC.
-       EXEC SQL
+           EXEC SQL INCLUDE SQLCA END-EXEC.
+           EXEC SQL
          DECLARE C-ACCT CURSOR FOR
            SELECT ACCT_NO, BALANCE, RATE, LAST_INT_DATE
              FROM AETHR.ACCOUNT
             WHERE STATUS = 'A'
               AND ACCT_TYPE IN ('SAV', 'FD')
             FOR UPDATE OF BALANCE, LAST_INT_DATE
-       END-EXEC.
+           END-EXEC.
        01  HV-ACCT             PIC X(10).
        01  HV-BALANCE          PIC S9(13)V99 COMP-3.
        01  HV-RATE              PIC 9(3)V99 COMP-3.
@@ -30,7 +30,7 @@
            EXEC SQL OPEN C-ACCT END-EXEC.
        C-FETCH-LOOP.
            PERFORM UNTIL SQLCODE = 100
-               EXEC SQL
+                 EXEC SQL
                  FETCH C-ACCT
                    INTO :HV-ACCT, :HV-BALANCE, :HV-RATE,
                         :HV-LAST-DATE
@@ -40,20 +40,24 @@
                END-IF
            END-PERFORM.
        D-POST-ONE.
-           COMPUTE HV-DAYS = CURRENT DATE - HV-LAST-DATE
+               EXEC SQL
+             SELECT DAYS(CURRENT DATE) - DAYS(DATE(:HV-LAST-DATE))
+               INTO :HV-DAYS
+               FROM SYSIBM.SYSDUMMY1
+           END-EXEC
            IF HV-DAYS > 0
                COMPUTE HV-INTEREST ROUNDED =
                  HV-BALANCE * HV-RATE * HV-DAYS / 36500
                ADD HV-INTEREST TO HV-BALANCE
                ADD HV-INTEREST TO WS-TOTAL
                ADD 1 TO WS-COUNT
-               EXEC SQL
+                   EXEC SQL
                  UPDATE AETHR.ACCOUNT
                     SET BALANCE = :HV-BALANCE,
                         LAST_INT_DATE = CURRENT DATE
                   WHERE CURRENT OF C-ACCT
                END-EXEC
-               EXEC SQL
+                   EXEC SQL
                  INSERT INTO AETHR.TXN
                    (TXN_ID, ACCT_NO, TXN_TS, DR_CR, AMOUNT,
                     BAL_AFTER, NARRATIVE, CHANNEL, RELATED_ACCT,
@@ -67,8 +71,8 @@
                END-EXEC
            END-IF.
        E-CLOSE.
-           EXEC SQL CLOSE C-ACCT END-EXEC.
+               EXEC SQL CLOSE C-ACCT END-EXEC.
        F-SUMMARY.
-           EXEC SQL COMMIT END-EXEC
+               EXEC SQL COMMIT END-EXEC
            DISPLAY 'ACCOUNTS POSTED ' WS-COUNT
            DISPLAY 'TOTAL INTEREST ' WS-TOTAL.
