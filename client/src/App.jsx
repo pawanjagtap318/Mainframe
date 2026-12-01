@@ -56,7 +56,7 @@ export default function App() {
     setBusy(true);
     try {
       const result = await work();
-      if (success) setNotice(success);
+      if (success) setNotice(typeof success === 'function' ? success(result) : success);
       setRevision((value) => value + 1);
       return result;
     } catch (cause) {
@@ -169,6 +169,7 @@ function LoginPage({ loginId, setLoginId, password, setPassword, signIn, error, 
     <div className="login-panel"><div className="login-form-wrap"><div className="mobile-brand brand"><div className="brand-mark"><Landmark size={20} /></div><div><b>corevista</b><span>MAINFRAME BANKING LAB</span></div></div><div className="login-welcome"><div className="eyebrow">SECURE SIGN-ON</div><h2>Welcome back</h2><p>Sign in to your branch operations desk.</p></div>
       <form className="login-form" onSubmit={signIn}><label htmlFor="userId">USER ID</label><input id="userId" value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required /><label htmlFor="password">PASSWORD</label><input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />{error && <div className="login-error">{error}</div>}<button className="primary-button login-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in to CoreVista'}<span>→</span></button></form>
       <div className="demo-logins"><div className="demo-title"><span>DEMO SIGN-ONS</span><span>SELECT TO PREFILL</span></div>{demos.map((demo) => <button key={demo.id} onClick={() => { setLoginId(demo.id); setPassword(demo.pass); }}><span className="demo-role">{demo.role}</span><span>{demo.id}</span><ChevronDown size={14} className="demo-arrow" /></button>)}</div>
+      <p className="login-customer-help">Other customer logins are provisioned by a teller from Accounts. The customer ID is the login ID.</p>
       <div className="login-security"><ShieldCheck size={16} /><span>Training environment · fictional customer data · no real banking access</span></div>
       <div className="login-health"><span className={health ? 'status-dot' : 'status-dot status-off'} /> {health ? 'API connected' : 'API starting'} <span>·</span> AETHER BANK, 0142</div>
     </div></div>
@@ -178,7 +179,7 @@ function LoginPage({ loginId, setLoginId, password, setPassword, signIn, error, 
 function PageContent({ page, token, user, act, busy, revision, onGo }) {
   switch (page) {
     case 'overview': return <Overview token={token} user={user} revision={revision} onGo={onGo} />;
-    case 'accounts': return <Accounts token={token} act={act} user={user} />;
+    case 'accounts': return <Accounts token={token} act={act} user={user} revision={revision} />;
     case 'transfers': return <Transfers token={token} act={act} busy={busy} />;
     case 'batch': return <Batch token={token} act={act} busy={busy} revision={revision} />;
     case 'catalog': return <Catalog token={token} act={act} busy={busy} />;
@@ -229,20 +230,82 @@ function Metric({ label, value, icon: Icon, tone, detail }) {
   return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={17} /></span></div><div className="metric-value">{value}</div><div className="metric-detail">{detail}</div></div>;
 }
 
-function Accounts({ token, act, user }) {
-  const { data, loadError } = useLoad('/accounts', token);
+function Accounts({ token, act, user, revision }) {
+  const { data, loadError } = useLoad('/accounts', token, revision);
   const [selected, setSelected] = useState(null);
   const [showOpen, setShowOpen] = useState(false);
+  const [showCustomer, setShowCustomer] = useState(false);
   if (loadError) return <ErrorPanel message={loadError} />;
   if (!data) return <Loading />;
   return <>
-    <div className="section-toolbar"><div className="toolbar-note"><span className="live-dot" /> {data.accounts.length} account{data.accounts.length === 1 ? '' : 's'} in your view</div>{user.role === 'teller' && <button className="primary-button compact-button" onClick={() => setShowOpen(true)}>+ Open account</button>}</div>
+    <div className="section-toolbar"><div className="toolbar-note"><span className="live-dot" /> {data.accounts.length} account{data.accounts.length === 1 ? '' : 's'} in your view</div>{user.role === 'teller' && <div className="toolbar-actions"><button className="outline-button" onClick={() => setShowCustomer(true)}>+ Add customer</button><button className="primary-button compact-button" onClick={() => setShowOpen(true)}>+ Open account</button></div>}</div>
     <div className="card table-card"><div className="card-heading"><div><h3>Branch account register</h3><p>Account master · AETHR.ACCOUNT</p></div><span className="soft-chip"><Database size={13} /> DB2 TABLE MODEL</span></div>
       <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ACCOUNT HOLDER</th><th>TYPE</th><th>BALANCE</th><th>STATUS</th><th>RATE</th><th /></tr></thead><tbody>{data.accounts.map((acct) => <tr key={acct.ACCT_NO}><td className="mono strong">{acct.ACCT_NO}</td><td>{acct.FULL_NAME}<small className="cell-sub">{acct.CUST_ID}</small></td><td><TypePill type={acct.ACCT_TYPE} /></td><td className="amount-cell">{money(acct.BALANCE)}</td><td><StatusPill value={acct.STATUS} /></td><td>{Number(acct.RATE).toFixed(2)}%</td><td><button className="row-action" onClick={() => setSelected(acct.ACCT_NO)}>Details →</button></td></tr>)}</tbody></table></div>
     </div>
+    {user.role === 'teller' && <CustomerRegister token={token} revision={revision} act={act} />}
     {selected && <AccountDetail token={token} acctNo={selected} close={() => setSelected(null)} />}
     {showOpen && <OpenAccount token={token} act={act} close={() => setShowOpen(false)} />}
+    {showCustomer && <AddCustomer token={token} act={act} close={() => setShowCustomer(false)} />}
   </>;
+}
+
+function CustomerRegister({ token, revision, act }) {
+  const { data, loadError } = useLoad('/customers', token, revision);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [verifyingCustomer, setVerifyingCustomer] = useState('');
+  const verifyKyc = async (customer) => {
+    setVerifyingCustomer(customer.CUST_ID);
+    try {
+      await act(
+        () => request(`/customers/${encodeURIComponent(customer.CUST_ID)}/kyc`, token, { method: 'PATCH' }),
+        `KYC verified for ${customer.CUST_ID}.`
+      );
+    } finally {
+      setVerifyingCustomer('');
+    }
+  };
+  if (loadError) return <ErrorPanel message={loadError} />;
+  if (!data) return <Loading />;
+  return <div className="card table-card">
+    <div className="card-heading"><div><h3>Customer master</h3><p>Bank customers · AETHR.CUSTOMER · verify KYC only after checking the training records</p></div><span className="soft-chip"><Database size={13} /> {data.customers.length} CUSTOMERS</span></div>
+    <div className="table-scroll"><table><thead><tr><th>CUSTOMER ID</th><th>NAME</th><th>CITY</th><th>PHONE</th><th>KYC</th><th>ACCOUNTS</th><th>LOGIN</th><th>KYC ACTION</th></tr></thead>
+      <tbody>{data.customers.map((customer) => <tr key={customer.CUST_ID}><td className="mono strong">{customer.CUST_ID}</td><td>{customer.FULL_NAME}<small className="cell-sub">{customer.EMAIL}</small></td><td>{customer.CITY}</td><td className="mono">{customer.PHONE}</td><td><StatusPill value={customer.KYC_STATUS === 'V' ? 'A' : 'F'} label={customer.KYC_STATUS === 'V' ? 'VERIFIED' : 'PENDING'} /></td><td>{customer.ACCOUNTS}</td><td>{customer.LOGIN_ENABLED ? <span className="login-enabled">Enabled</span> : <button className="row-action" onClick={() => setSelectedCustomer(customer)}>Set up login</button>}</td><td>{customer.KYC_STATUS === 'P' ? <button className="row-action" disabled={Boolean(verifyingCustomer)} onClick={() => verifyKyc(customer)}>{verifyingCustomer === customer.CUST_ID ? 'Verifying…' : 'Verify KYC'}</button> : <span className="login-enabled">Complete</span>}</td></tr>)}</tbody>
+    </table></div>
+    {selectedCustomer && <ProvisionCustomerLogin customer={selectedCustomer} token={token} act={act} close={() => setSelectedCustomer(null)} />}
+  </div>;
+}
+
+function ProvisionCustomerLogin({ customer, token, act, close }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [mismatch, setMismatch] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    if (password !== confirm) {
+      setMismatch('Passwords do not match.');
+      return;
+    }
+    setMismatch('');
+    const result = await act(
+      () => request('/customer-logins', token, {
+        method: 'POST',
+        body: JSON.stringify({ custId: customer.CUST_ID, password })
+      }),
+      `Login enabled for ${customer.CUST_ID}. Give the initial password to the customer securely.`
+    );
+    if (result) close();
+  };
+  return <Modal title={`Set up login · ${customer.CUST_ID}`} close={close}>
+    <p className="modal-copy">Creates a customer sign-in linked only to this customer. The customer ID is their login ID. Use a temporary password and share it securely; never reuse a real password.</p>
+    <form className="modal-form" onSubmit={submit}>
+      <label htmlFor="initial-password">INITIAL PASSWORD</label>
+      <input id="initial-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength="8" maxLength="128" required />
+      <label htmlFor="confirm-password">CONFIRM INITIAL PASSWORD</label>
+      <input id="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} minLength="8" maxLength="128" required />
+      {mismatch && <div className="login-error">{mismatch}</div>}
+      <button className="primary-button" type="submit">Enable customer login <span>→</span></button>
+    </form>
+  </Modal>;
 }
 
 function AccountDetail({ token, acctNo, close }) {
@@ -260,6 +323,34 @@ function OpenAccount({ token, act, close }) {
     if (result) close();
   };
   return <Modal title="Open a new account" close={close}><p className="modal-copy">Creates an account master row and its opening credit in the same unit of work.</p><form className="modal-form" onSubmit={submit}><label>Customer</label><select value={form.custId} onChange={(e) => setForm({ ...form, custId: e.target.value })}>{customers.map((c) => <option value={c.CUST_ID} key={c.CUST_ID}>{c.FULL_NAME} · {c.CUST_ID}</option>)}</select><label>Account type</label><select value={form.acctType} onChange={(e) => setForm({ ...form, acctType: e.target.value })}><option value="SAV">Savings · min ₹1,000</option><option value="CUR">Current · min ₹5,000</option><option value="FD">Fixed deposit · min ₹10,000</option></select><label>Opening deposit (INR)</label><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="e.g. 10000.00" required /><button className="primary-button" type="submit">Open account <span>→</span></button></form></Modal>;
+}
+
+function AddCustomer({ token, act, close }) {
+  const [form, setForm] = useState({ fullName: '', panNo: '', city: '', phone: '', email: '' });
+  const submit = async (event) => {
+    event.preventDefault();
+    const result = await act(
+      () => request('/customers', token, { method: 'POST', body: JSON.stringify(form) }),
+      (result) => `Customer ${result.customer.CUST_ID} added to the customer master with KYC pending.`
+    );
+    if (result) close();
+  };
+  return <Modal title="Add a bank customer" close={close}>
+    <p className="modal-copy">Training data only—do not enter real personal identifiers. New customer rows are stored in Db2 with KYC pending.</p>
+    <form className="modal-form" onSubmit={submit}>
+      <label htmlFor="customer-name">FULL NAME</label>
+      <input id="customer-name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} maxLength="60" required />
+      <label htmlFor="customer-pan">PAN</label>
+      <input id="customer-pan" value={form.panNo} onChange={(e) => setForm({ ...form, panNo: e.target.value.toUpperCase() })} maxLength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Enter 5 letters, 4 digits, and 1 letter." required />
+      <label htmlFor="customer-city">CITY</label>
+      <input id="customer-city" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} maxLength="30" required />
+      <label htmlFor="customer-phone">10-DIGIT PHONE</label>
+      <input id="customer-phone" inputMode="numeric" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} pattern="[0-9]{10}" maxLength="10" required />
+      <label htmlFor="customer-email">EMAIL</label>
+      <input id="customer-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength="40" required />
+      <button className="primary-button" type="submit">Add customer <span>→</span></button>
+    </form>
+  </Modal>;
 }
 
 function Transfers({ token, act, busy }) {

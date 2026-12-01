@@ -79,7 +79,8 @@
                (TXN_ID, ACCT_NO, TXN_TS, DR_CR, AMOUNT, BAL_AFTER,
                 NARRATIVE, CHANNEL, RELATED_ACCT, PROGRAM_ID, TELLER_ID)
              VALUES
-               (DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ, 12, 0)),
+               ('T' || DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ,
+                                      11, 0)),
                 :HV-ACCT, CURRENT TIMESTAMP, 'C', :HV-AMOUNT,
                 :HV-AMOUNT, 'Opening deposit', 'CICS', NULL,
                 'CBKOPN01', :HV-TELLER)

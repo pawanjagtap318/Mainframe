@@ -49,6 +49,14 @@ function nextAccountNo(state) {
   return String(max + 1).padStart(10, '0');
 }
 
+function nextCustomerId(state) {
+  for (let number = 1001; number <= 8999; number += 1) {
+    const custId = `CUST${String(number).padStart(4, '0')}`;
+    if (!findCustomer(state, custId)) return custId;
+  }
+  throw fail('E09', 'NO CUSTOMER IDENTIFIERS ARE AVAILABLE');
+}
+
 export function canSee(user, account) {
   if (!user || user.role !== 'customer') return true;
   return account.CUST_ID === user.custId;
@@ -242,6 +250,13 @@ export class Ledger {
     }
   }
 
+  static fromState(state) {
+    const ledger = Object.create(Ledger.prototype);
+    ledger.state = state;
+    ledger.save = () => {};
+    return ledger;
+  }
+
   save() {
     fs.writeFileSync(this.file, JSON.stringify(this.state, null, 2));
   }
@@ -274,6 +289,97 @@ export class Ledger {
       const accounts = this.state.account.filter((acct) => acct.CUST_ID === customer.CUST_ID);
       const deposits = accounts.reduce((sum, acct) => addMoney(sum, acct.BALANCE), 0);
       return { ...customer, ACCOUNTS: accounts.length, DEPOSITS: deposits };
+    });
+  }
+
+  createCustomer(input, user) {
+    const trace = ['CUS1  TRANSACTION STARTED', 'CBKCUS01  A-MAIN', 'CBKCUS01  B-VALIDATE'];
+    if (user.role !== 'teller') reject(trace, 'E08', 'ONLY A TELLER CAN ADD A CUSTOMER');
+
+    const fullName = String(input.fullName || '').trim().replace(/\s+/g, ' ');
+    const pan = String(input.panNo || '').trim().toUpperCase();
+    const city = String(input.city || '').trim().replace(/\s+/g, ' ');
+    const phone = String(input.phone || '').trim();
+    const email = String(input.email || '').trim().toLowerCase();
+    if (!fullName || fullName.length > 60) reject(trace, 'E07', 'CUSTOMER NAME IS REQUIRED AND MUST BE AT MOST 60 CHARACTERS');
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) reject(trace, 'E07', 'PAN MUST CONTAIN 5 LETTERS, 4 DIGITS, AND 1 LETTER');
+    if (!city || city.length > 30) reject(trace, 'E07', 'CITY IS REQUIRED AND MUST BE AT MOST 30 CHARACTERS');
+    if (!/^\d{10}$/.test(phone)) reject(trace, 'E07', 'PHONE MUST CONTAIN EXACTLY 10 DIGITS');
+    if (email.length > 40 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      reject(trace, 'E07', 'A VALID EMAIL ADDRESS OF AT MOST 40 CHARACTERS IS REQUIRED');
+    }
+
+    return this.commit((draft) => {
+      if (draft.customer.some((customer) => customer.PAN_NO === pan)) {
+        reject(trace, 'E09', 'A CUSTOMER WITH THAT PAN ALREADY EXISTS');
+      }
+      const custId = input.customerId || nextCustomerId(draft);
+      if (!/^CUST\d{4}$/.test(custId) || findCustomer(draft, custId)) {
+        reject(trace, 'E09', 'CUSTOMER IDENTIFIER IS INVALID OR ALREADY IN USE');
+      }
+      const customer = {
+        CUST_ID: custId,
+        FULL_NAME: fullName,
+        PAN_NO: pan,
+        CITY: city,
+        PHONE: phone,
+        KYC_STATUS: 'P',
+        OPEN_DATE: todayISO(),
+        EMAIL: email
+      };
+      draft.customer.push(customer);
+      trace.push('CBKCUS01  C-INSERT');
+      trace.push('EXEC SQL INSERT INTO AETHR.CUSTOMER');
+      trace.push('EXEC SQL COMMIT');
+      trace.push(`CBKCUS01  D-REPLY  RESP 00  CUST ${customer.CUST_ID}`);
+      trace.push('EXEC CICS RETURN');
+      return {
+        ok: true,
+        code: '00',
+        program: 'CBKCUS01',
+        transId: 'CUS1',
+        message: `CUSTOMER ${customer.CUST_ID} ADDED. KYC IS PENDING.`,
+        trace,
+        customer
+      };
+    });
+  }
+
+  verifyCustomerKyc(custId, user) {
+    const trace = ['KYC1  TRANSACTION STARTED', 'CBKKYC01  A-MAIN', 'CBKKYC01  B-VALIDATE'];
+    if (user.role !== 'teller') reject(trace, 'E08', 'ONLY A TELLER CAN VERIFY CUSTOMER KYC');
+    const id = String(custId || '').trim().toUpperCase();
+    if (!/^CUST\d{4}$/.test(id)) reject(trace, 'E07', 'CUSTOMER ID IS INVALID');
+
+    return this.commit((draft) => {
+      const customer = findCustomer(draft, id);
+      if (!customer) reject(trace, 'E09', `CUSTOMER ${id} WAS NOT FOUND`);
+      if (customer.KYC_STATUS === 'V') {
+        return {
+          ok: true,
+          code: '00',
+          program: 'CBKKYC01',
+          message: `KYC FOR ${id} IS ALREADY VERIFIED.`,
+          customer,
+          trace
+        };
+      }
+      if (customer.KYC_STATUS !== 'P') reject(trace, 'E07', `KYC STATUS FOR ${id} CANNOT BE VERIFIED`);
+
+      customer.KYC_STATUS = 'V';
+      trace.push('CBKKYC01  C-UPDATE');
+      trace.push("EXEC SQL UPDATE AETHR.CUSTOMER SET KYC_STATUS = 'V'");
+      trace.push('EXEC SQL COMMIT');
+      trace.push(`CBKKYC01  D-REPLY  RESP 00  CUST ${id}`);
+      trace.push('EXEC CICS RETURN');
+      return {
+        ok: true,
+        code: '00',
+        program: 'CBKKYC01',
+        message: `KYC FOR ${id} VERIFIED.`,
+        customer,
+        trace
+      };
     });
   }
 

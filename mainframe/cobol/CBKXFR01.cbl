@@ -121,7 +121,8 @@
                (TXN_ID, ACCT_NO, TXN_TS, DR_CR, AMOUNT, BAL_AFTER,
                 NARRATIVE, CHANNEL, RELATED_ACCT, PROGRAM_ID, TELLER_ID)
              VALUES
-               (DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ, 12, 0)),
+               ('T' || DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ,
+                                      11, 0)),
                 :HV-FROM, CURRENT TIMESTAMP, 'D', :HV-AMOUNT,
                 :HV-FROM-BAL, 'Transfer debit', 'CICS', :HV-TO,
                 'CBKXFR01', :HV-TELLER)
@@ -135,7 +136,8 @@
                (TXN_ID, ACCT_NO, TXN_TS, DR_CR, AMOUNT, BAL_AFTER,
                 NARRATIVE, CHANNEL, RELATED_ACCT, PROGRAM_ID, TELLER_ID)
              VALUES
-               (DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ, 12, 0)),
+               ('T' || DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ,
+                                      11, 0)),
                 :HV-TO, CURRENT TIMESTAMP, 'C', :HV-AMOUNT,
                 :HV-TO-BAL, 'Transfer credit', 'CICS', :HV-FROM,
                 'CBKXFR01', :HV-TELLER)

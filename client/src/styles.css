@@ -95,6 +95,7 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fcfdff}
 .footer{display:flex;justify-content:space-between;color:#a0a9b5;font:500 8px var(--mono);letter-spacing:.35px;padding:10px 0 0}
 .footer-dot{color:#c0c8d1;margin:0 4px}
 .section-toolbar{display:flex;justify-content:space-between;align-items:center;margin:-3px 0 12px}
+.toolbar-actions{display:flex;align-items:center;gap:8px}
 .toolbar-note{display:flex;align-items:center;gap:8px;color:#8190a1;font-size:10px}
 .primary-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 13px;border:0;border-radius:5px;background:#4267ad;color:#fff;font-size:10px;font-weight:600;box-shadow:0 2px 4px #38599a20;transition:background .15s}
 .primary-button:hover:not(:disabled){background:#355894}
@@ -228,6 +229,8 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fcfdff}
 .demo-arrow{margin-left:auto;transform:rotate(-90deg);color:#adb5c0}
 .login-security{display:flex;align-items:flex-start;gap:8px;margin-top:21px;padding:10px;background:#f0f4f9;border-radius:5px;color:#8390a1;font-size:8px;line-height:1.5}
 .login-security svg{color:#718bb2;flex:none}
+.login-customer-help{margin:12px 0 0;color:#7f8b9b;font-size:9px;line-height:1.55}
+.login-enabled{color:#43846d;font-size:9px;font-weight:600}
 .login-health{display:flex;align-items:center;gap:7px;margin-top:22px;color:#9aa4b2;font:8px var(--mono)}
 .login-health .status-dot{width:5px;height:5px}.status-off{background:#d6a35c;box-shadow:0 0 0 3px #d6a35c22}
 

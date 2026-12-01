@@ -5,6 +5,15 @@
  */
 export const PROGRAMS = [
   {
+    program: 'CBKCUS01',
+    transId: 'CUS1',
+    kind: 'CICS COBOL',
+    file: 'cobol/CBKCUS01.cbl',
+    api: 'POST /api/customers',
+    db2: 'Insert a pending-KYC customer using CUSTOMER_SEQ',
+    paragraphs: ['A-MAIN', 'B-VALIDATE', 'C-INSERT', 'D-REPLY', 'Z-REJECT']
+  },
+  {
     program: 'CBKINQ01',
     transId: 'INQ1',
     kind: 'CICS COBOL',

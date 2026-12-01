@@ -7,27 +7,30 @@ sign in, inspect an account, post a controlled transfer, submit a batch job,
 and then follow the matching COBOL/DB2/JCL source.
 
 > **Scope:** This is a local learning simulation, not production banking
-> software. Node.js models the DB2 ledger and the batch job reports; it does not
-> compile COBOL or connect to a real z/OS, CICS, JES, or DB2 subsystem. MongoDB
-> stores the portal user directory, audit events, and notes when available.
+> software. The Node API can connect to an IBM Db2 Community (LUW) database for
+> the banking ledger. The COBOL, CICS, JES, and JCL members are z/OS examples;
+> Db2 Community does not execute those mainframe programs. Portal sign-ons,
+> audit events, and notes remain in MongoDB or the local JSON fallback.
 
 ## Technical stack
 
 | Submission field | Technology used |
 |---|---|
 | Primary languages | **COBOL** (CICS online and batch programs), **JCL** (JES job streams), **REXX** (operator tools), JavaScript (React and Node.js) |
-| Database / storage | **IBM Db2 for z/OS** schema and SQL examples for banking data; local JSON ledger model for a no-mainframe demo; **MongoDB** collections for portal users, audit, and notes |
+| Database / storage | **IBM Db2 LUW** for live ledger data when enabled, or local JSON ledger for offline demos; **MongoDB** collections for portal users, audit, and notes |
 | Open-source elements | **Node.js**, **Express**, **React**, **Vite**, **MongoDB Node driver**, **Recharts**, **Lucide React**, and **Zowe CLI** command examples |
 
-This is a MERN-style application with a mainframe learning layer: React is the
-channel, Express/Node.js is the API bridge, MongoDB is the portal store, and the
-DB2 business ledger is modeled locally. It deliberately does not claim that
-MongoDB replaces DB2 in a mainframe design.
+The application has a React channel and Express/Node.js API bridge. With
+`DB2_ENABLED=true`, customer, account, transaction, and batch-run ledger rows
+are read from and written to IBM Db2 LUW. With Db2 disabled, the same API uses
+the local JSON ledger. MongoDB remains the optional portal store; it does not
+hold account balances or transaction postings.
 
 ## What to demonstrate
 
-1. Sign in as a teller and open **Accounts**. Open an account to see an account
-   master row and its opening-credit transaction created together.
+1. Sign in as a teller and open **Accounts**. Add a fictional bank customer
+   (stored with pending KYC), then open an account to see the account master
+   row and opening-credit transaction created together.
 2. Use **Fund transfer**. The API validates both accounts, KYC, account status,
    minimum balance, and role; it then writes debit and credit rows and commits
    them as one unit of work. Try an invalid transfer to show the rollback path.
@@ -45,7 +48,8 @@ MongoDB replaces DB2 in a mainframe design.
 ## Run locally (Windows)
 
 Requirements: Node.js 20 or newer and npm. MongoDB is optional; the application
-uses a JSON portal fallback when MongoDB is unavailable.
+uses a JSON portal fallback when MongoDB is unavailable. The Db2 driver is
+included for the optional direct Db2 LUW connection.
 
 ```powershell
 npm install
@@ -72,10 +76,48 @@ and portal, stop the server and run:
 npm run reset --workspace server
 ```
 
+### Enable IBM Db2 Community (LUW)
+
+The connection defaults are `127.0.0.1:25000`, database `COREDB`, user
+`db2admin`, and schema `AETHR`. Copy `.env.example` to `.env`. Either set
+`DB2_PASSWORD` or set `DB2_CONNECTION_STRING` to your complete local connection
+string (the latter takes precedence). Keep `.env` private; it is ignored by
+Git. Set `DB2_ENABLED=true` to select Db2 as the ledger. When enabled, the
+server intentionally fails to start if the connection, driver, or schema
+tables are unavailable; it will not silently switch to the JSON ledger.
+
+Create the schema and tables once while connected to your database, then load
+the sample rows:
+
+```powershell
+db2 "CREATE SCHEMA AETHR"
+db2 -tvf mainframe\db2\DDL.sql
+db2 -tvf mainframe\db2\SEED.sql
+```
+
+Skip `CREATE SCHEMA` if it already exists, and change `DB2_SCHEMA` plus the
+schema qualifier in the SQL files if you choose a different schema. The Node
+bridge reads and writes `CUSTOMER`, `ACCOUNT`, `TXN`, and `BATCH_RUN`. Teller
+customer onboarding allocates an ID from `CUSTOMER_SEQ` and writes `CUSTOMER`
+with pending KYC; transfers and account opening commit their account and
+transaction changes together.
+`EODINT` updates balances and inserts interest transaction rows in one
+transaction. `STMTGEN` reads Db2 and records its job report. `DB2COPY` is a
+z/OS `DSNUTILB` utility and is not available against Db2 Community; use the
+provided JCL only on an authorized z/OS system.
+
+The COBOL and JCL examples use a z/OS Db2 subsystem and require the z/OS
+compiler, CICS/JES environment, precompile/bind setup, and site-specific
+datasets. They are not executable by the local Db2 LUW installation or the
+Node bridge. On z/OS, `CBKINT01` updates the Db2 tables when the authorized
+`EODINT.jcl` job is submitted; the local bridge separately implements that
+business operation in Node.
+
 Optional MongoDB: start MongoDB locally on port `27017` before the server. The
 portal selects the `corevista` database and creates `users`, `audit`, and
 `notes` collections. Account and transaction rows remain in the local DB2
-model. Configure `MONGO_URI` if using a different local URI. For any shared
+model unless Db2 is enabled, in which case they are stored in the Db2 ledger.
+Configure `MONGO_URI` if using a different local URI. For any shared
 deployment, set a private `TOKEN_SECRET`; the development fallback is not a
 production secret.
 
@@ -90,6 +132,22 @@ production secret.
 All names, identifiers, and balances are fictional teaching data. The demo
 passwords are intentionally public and must never be reused.
 
+To enable sign-in for another existing customer, sign in as the teller, open
+**Accounts**, find the customer in **Customer master**, and select **Set up
+login**. The customer ID is their login ID; the teller sets an initial password
+of at least 8 characters and shares it securely with that customer. Passwords
+are hashed in the portal store. Each customer can have only one login, and
+customers can access only accounts linked to their own customer ID. A pending
+KYC status does not prevent sign-in, but it does prevent debiting that
+customer's account.
+
+Tellers can complete fictional training KYC from **Accounts → Customer
+master → Verify KYC** after checking the training records. The action updates
+`AETHR.CUSTOMER.KYC_STATUS` in Db2 and is recorded in the portal audit trail.
+The Db2 application user needs permission to update the `KYC_STATUS` column;
+the table owner can grant it with
+`GRANT UPDATE (KYC_STATUS) ON TABLE AETHR.CUSTOMER TO USER DB2ADMIN`.
+
 ## Architecture
 
 ```text
@@ -99,7 +157,8 @@ React + Vite channel (client/)
 Express API bridge (server/src/app.js)
         ├── Portal adapter ── MongoDB users / audit / notes
         │                    └─ JSON fallback for offline demos
-        └── Ledger model ──── JSON snapshot of DB2 table behavior
+        └── Ledger adapter ── IBM Db2 LUW (when enabled)
+                              └─ JSON snapshot fallback
                               │
                               └─ mirrored learning artifacts:
                                  COBOL + embedded SQL, JCL, REXX, DB2 DDL
@@ -107,6 +166,7 @@ Express API bridge (server/src/app.js)
 
 | Channel action | API / model | Mainframe teaching member |
 |---|---|---|
+| Customer onboarding | `POST /api/customers` | `CBKCUS01` CICS COBOL |
 | Account inquiry | `GET /api/accounts/:acctNo` | `CBKINQ01` CICS COBOL |
 | Transfer | `POST /api/transfers` | `CBKXFR01` CICS COBOL |
 | Open account | `POST /api/accounts` | `CBKOPN01` CICS COBOL |

@@ -64,6 +64,13 @@ for (const program of PROGRAMS) {
   }
 }
 
+const interestProgram = fs.readFileSync(path.join(root, 'mainframe', 'cobol', 'CBKINT01.cbl'), 'utf8');
+assert(interestProgram.includes('INSERT INTO AETHR.TXN'), 'CBKINT01 records accrued interest in transaction history');
+for (const file of ['CBKOPN01.cbl', 'CBKXFR01.cbl', 'CBKINT01.cbl']) {
+  const text = fs.readFileSync(path.join(root, 'mainframe', 'cobol', file), 'utf8').replace(/\s+/g, ' ');
+  assert(text.includes("'T' || DIGITS(DECIMAL(NEXT VALUE FOR AETHR.TXN_SEQ, 11, 0))"), `${file} uses the shared Db2 transaction ID sequence`);
+}
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'corevista-'));
 const ledger = new Ledger(dir);
 const teller = { userId: 'EMP0142', role: 'teller', custId: '', name: 'Maya Iyer' };
@@ -84,6 +91,10 @@ const fd = throws(() => ledger.transfer({ from: '0142001003', to: '0142001001', 
 assert(fd?.code === 'E03', 'a fixed deposit debit is E03');
 const kyc = throws(() => ledger.transfer({ from: '0142006001', to: '0142001001', amount: '500' }, teller));
 assert(kyc?.code === 'E04', 'a pending KYC debit is E04');
+const verifiedKyc = ledger.verifyCustomerKyc('CUST1006', teller);
+assert(verifiedKyc.customer.KYC_STATUS === 'V', 'teller KYC verification updates the customer');
+assert(ledger.transfer({ from: '0142006001', to: '0142001001', amount: '500' }, teller).ok, 'verified customer can debit an otherwise eligible account');
+assert(throws(() => ledger.verifyCustomerKyc('CUST1005', operator))?.code === 'E08', 'only a teller can verify KYC');
 const frozen = throws(() => ledger.transfer({ from: '0142003002', to: '0142001001', amount: '100' }, teller));
 assert(frozen?.code === 'E02', 'a frozen account debit is E02');
 const stolen = throws(() => ledger.transfer({ from: '0142002001', to: '0142001001', amount: '100' }, customer));
@@ -98,6 +109,30 @@ assert(edge?.code === 'E05', 'a current account cannot fall below 5000');
 const opened = ledger.openAccount({ custId: 'CUST1002', acctType: 'SAV', amount: '2500' }, teller);
 assert(opened.account.ACCT_NO === '0142008003', 'the next account number follows the highest number');
 assert(opened.account.BALANCE === 2500, 'an opened account holds the opening deposit');
+
+const addedCustomer = ledger.createCustomer({
+  fullName: 'Demo Customer',
+  panNo: 'HHHXY1234Z',
+  city: 'Pune',
+  phone: '9876501234',
+  email: 'demo.customer@example.test'
+}, teller);
+assert(addedCustomer.customer.CUST_ID === 'CUST1008', 'new customer receives the next available customer ID');
+assert(addedCustomer.customer.KYC_STATUS === 'P', 'new customer starts with pending KYC');
+assert(throws(() => ledger.createCustomer({
+  fullName: 'Duplicate PAN',
+  panNo: 'HHHXY1234Z',
+  city: 'Pune',
+  phone: '9876501235',
+  email: 'duplicate@example.test'
+}, teller))?.code === 'E09', 'duplicate customer PAN is rejected');
+assert(throws(() => ledger.createCustomer({
+  fullName: 'Unauthorized Customer',
+  panNo: 'JJJXY1234Z',
+  city: 'Pune',
+  phone: '9876501236',
+  email: 'unauthorized@example.test'
+}, operator))?.code === 'E08', 'only a teller can add a customer');
 
 const days = daysBetween('2026-11-01', todayISO());
 const job = ledger.runJob('EODINT', operator);
@@ -127,6 +162,17 @@ const signed = await portal.login('EMP0142', 'Ledger@142');
 assert(signed?.role === 'teller', 'Maya can sign on');
 const rejected = await portal.login('EMP0142', 'wrong');
 assert(rejected === null, 'a bad password is rejected');
+const provisioned = await portal.provisionCustomerLogin({ CUST_ID: 'CUST1002', FULL_NAME: 'Meera Kulkarni' }, 'MeeraTest@142');
+assert(provisioned.userId === 'CUST1002', 'customer login uses the customer ID');
+assert((await portal.login('CUST1002', 'MeeraTest@142'))?.custId === 'CUST1002', 'provisioned customer can sign in to their linked profile');
+assert(await portal.login('CUST1002', 'wrong') === null, 'provisioned customer rejects an incorrect password');
+let duplicateLoginError;
+try {
+  await portal.provisionCustomerLogin({ CUST_ID: 'CUST1002', FULL_NAME: 'Meera Kulkarni' }, 'AnotherPass@142');
+} catch (error) {
+  duplicateLoginError = error;
+}
+assert(duplicateLoginError?.code === 'E09', 'duplicate customer login cannot be provisioned');
 
 const app = createApp({
   ledger,
@@ -146,6 +192,53 @@ try {
   assert(login.status === 200 && body.user.role === 'customer', 'HTTP sign-on accepts a lowercase user id');
   const denied = await fetch(`${base}/api/jobs`, { headers: { Authorization: `Bearer ${body.token}` } });
   assert(denied.status === 403, 'a customer token cannot list batch jobs');
+
+  const tellerLogin = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId: 'EMP0142', password: 'Ledger@142' })
+  });
+  const tellerBody = await tellerLogin.json();
+  const created = await fetch(`${base}/api/customers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tellerBody.token}` },
+    body: JSON.stringify({
+      fullName: 'API Demo Customer',
+      panNo: 'KKKXY9876Z',
+      city: 'Pune',
+      phone: '9876509876',
+      email: 'api.customer@example.test'
+    })
+  });
+  const createdBody = await created.json();
+  assert(created.status === 200 && createdBody.customer.KYC_STATUS === 'P', 'teller can create a pending-KYC customer through the API');
+  const verifiedResponse = await fetch(`${base}/api/customers/${createdBody.customer.CUST_ID}/kyc`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${tellerBody.token}` }
+  });
+  const verifiedBody = await verifiedResponse.json();
+  assert(verifiedResponse.status === 200 && verifiedBody.customer.KYC_STATUS === 'V', 'teller can verify customer KYC through the API');
+
+  const provisionedResponse = await fetch(`${base}/api/customer-logins`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tellerBody.token}` },
+    body: JSON.stringify({ custId: 'CUST1003', password: 'RahulTest@142' })
+  });
+  assert(provisionedResponse.status === 201, 'teller can provision login for an existing customer through the API');
+  const customerLogin = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId: 'CUST1003', password: 'RahulTest@142' })
+  });
+  const customerLoginBody = await customerLogin.json();
+  assert(customerLogin.status === 200 && customerLoginBody.user.custId === 'CUST1003', 'provisioned customer login is linked to its customer');
+
+  const deniedProvision = await fetch(`${base}/api/customer-logins`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${body.token}` },
+    body: JSON.stringify({ custId: 'CUST1004', password: 'NotAuthorized@142' })
+  });
+  assert(deniedProvision.status === 403, 'customer cannot provision another customer login');
 } finally {
   server.close();
 }

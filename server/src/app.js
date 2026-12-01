@@ -53,7 +53,7 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
       name: 'CoreVista',
       runtime: config.runtime,
       portalStore: portal.mode,
-      ledger: 'db2-model',
+      ledger: ledger.mode || 'db2-model',
       region: 'DB2P',
       branch: '0142'
     });
@@ -96,15 +96,15 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
   });
 
   app.get('/api/dashboard', wrap(async (req, res) => {
-    res.json(ledger.dashboard(req.user));
+    res.json(await ledger.dashboard(req.user));
   }));
 
   app.get('/api/accounts', wrap(async (req, res) => {
-    res.json({ accounts: ledger.listAccounts(req.user) });
+    res.json({ accounts: await ledger.listAccounts(req.user) });
   }));
 
   app.get('/api/accounts/:acctNo', wrap(async (req, res) => {
-    const result = ledger.inquire(req.params.acctNo, req.user);
+    const result = await ledger.inquire(req.params.acctNo, req.user);
     await remember(portal, req, {
       action: 'INQUIRY',
       program: 'CBKINQ01',
@@ -115,7 +115,7 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
   }));
 
   app.post('/api/transfers', requireRole('teller', 'customer'), wrap(async (req, res) => {
-    const result = ledger.transfer(req.body, req.user);
+    const result = await ledger.transfer(req.body, req.user);
     await remember(portal, req, {
       action: 'TRANSFER',
       program: 'CBKXFR01',
@@ -133,11 +133,65 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
   }));
 
   app.get('/api/customers', requireRole('teller', 'operator'), wrap(async (_req, res) => {
-    res.json({ customers: ledger.listCustomers() });
+    const customers = await ledger.listCustomers();
+    if (_req.user.role === 'teller') {
+      for (const customer of customers) {
+        customer.LOGIN_ENABLED = Boolean(await portal.findByCust(customer.CUST_ID));
+      }
+    }
+    res.json({ customers });
+  }));
+
+  app.post('/api/customer-logins', requireRole('teller'), wrap(async (req, res) => {
+    const custId = String(req.body.custId || '').trim().toUpperCase();
+    const password = String(req.body.password || '');
+    if (!/^CUST\d{4}$/.test(custId)) {
+      throw new CoreError('E07', 'A valid customer ID is required.');
+    }
+    if (password.length < 8 || password.length > 128) {
+      throw new CoreError('E07', 'The initial password must be between 8 and 128 characters.');
+    }
+    const customer = (await ledger.listCustomers()).find((item) => item.CUST_ID === custId);
+    if (!customer) throw new CoreError('E09', `Customer ${custId} was not found.`);
+    const user = await portal.provisionCustomerLogin(customer, password);
+    await remember(portal, req, {
+      action: 'CUSTOMER_LOGIN',
+      program: 'RACF',
+      rc: '00',
+      detail: `Login provisioned for ${custId}`
+    });
+    res.status(201).json({
+      ok: true,
+      user,
+      message: `Login provisioned. The customer signs in with ${user.userId} and the initial password you set.`
+    });
+  }));
+
+  app.post('/api/customers', requireRole('teller'), wrap(async (req, res) => {
+    const result = await ledger.createCustomer(req.body, req.user);
+    await remember(portal, req, {
+      action: 'CUSTOMER',
+      program: result.program,
+      rc: '00',
+      detail: result.customer.CUST_ID
+    });
+    await portal.addNote(req.user.userId, result.message);
+    res.json(result);
+  }));
+
+  app.patch('/api/customers/:custId/kyc', requireRole('teller'), wrap(async (req, res) => {
+    const result = await ledger.verifyCustomerKyc(req.params.custId, req.user);
+    await remember(portal, req, {
+      action: 'KYC_VERIFY',
+      program: result.program,
+      rc: '00',
+      detail: result.customer.CUST_ID
+    });
+    res.json(result);
   }));
 
   app.post('/api/accounts', requireRole('teller'), wrap(async (req, res) => {
-    const result = ledger.openAccount(req.body, req.user);
+    const result = await ledger.openAccount(req.body, req.user);
     await remember(portal, req, {
       action: 'OPEN',
       program: 'CBKOPN01',
@@ -151,11 +205,11 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
   }));
 
   app.get('/api/jobs', requireRole('operator'), wrap(async (_req, res) => {
-    res.json(ledger.listJobs());
+    res.json(await ledger.listJobs());
   }));
 
   app.post('/api/jobs/:name', requireRole('operator'), wrap(async (req, res) => {
-    const result = ledger.runJob(req.params.name, req.user);
+    const result = await ledger.runJob(req.params.name, req.user);
     await remember(portal, req, {
       action: 'JOB',
       program: result.program,
@@ -167,11 +221,11 @@ export function createApp({ ledger, portal, config = defaultConfig }) {
   }));
 
   app.get('/api/catalog', requireRole('teller', 'operator'), wrap(async (_req, res) => {
-    res.json(ledger.catalog());
+    res.json(await ledger.catalog());
   }));
 
   app.post('/api/catalog/query', requireRole('teller', 'operator'), wrap(async (req, res) => {
-    const result = ledger.query(req.body.sql);
+    const result = await ledger.query(req.body.sql);
     await remember(portal, req, {
       action: 'QUERY',
       program: 'DB2',

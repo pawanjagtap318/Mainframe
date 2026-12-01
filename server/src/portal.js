@@ -5,6 +5,7 @@ import { USERS } from './seed.js';
 import { hashPassword, verifyPassword } from './auth.js';
 import { nowStamp } from './money.js';
 import { randomBytes } from 'crypto';
+import { fail } from './errors.js';
 
 function publicUser(user) {
   return {
@@ -91,6 +92,23 @@ class FilePortal {
     return user ? publicUser(user) : null;
   }
 
+  async provisionCustomerLogin(customer, password) {
+    if (this.state.users.some((user) => user.userId === customer.CUST_ID || user.custId === customer.CUST_ID)) {
+      throw fail('E09', `A login already exists for ${customer.CUST_ID}`);
+    }
+    const user = {
+      userId: customer.CUST_ID,
+      name: customer.FULL_NAME,
+      role: 'customer',
+      custId: customer.CUST_ID,
+      branch: '0142',
+      password: hashPassword(password)
+    };
+    this.state.users.push(user);
+    this.save();
+    return publicUser(user);
+  }
+
   async addAudit(event) {
     this.state.audit.unshift({
       id: newId('a'),
@@ -139,6 +157,10 @@ class MongoPortal {
   async init() {
     const users = this.db.collection('users');
     await users.createIndex({ userId: 1 }, { unique: true });
+    await users.createIndex(
+      { custId: 1 },
+      { unique: true, partialFilterExpression: { role: 'customer', custId: { $type: 'string' } } }
+    );
     if (await users.countDocuments() === 0) {
       await users.insertMany(seedUsers());
     }
@@ -155,6 +177,24 @@ class MongoPortal {
   async findByCust(custId) {
     const user = await this.db.collection('users').findOne({ custId });
     return user ? publicUser(user) : null;
+  }
+
+  async provisionCustomerLogin(customer, password) {
+    const user = {
+      userId: customer.CUST_ID,
+      name: customer.FULL_NAME,
+      role: 'customer',
+      custId: customer.CUST_ID,
+      branch: '0142',
+      password: hashPassword(password)
+    };
+    try {
+      await this.db.collection('users').insertOne(user);
+    } catch (error) {
+      if (error.code === 11000) throw fail('E09', `A login already exists for ${customer.CUST_ID}`);
+      throw error;
+    }
+    return publicUser(user);
   }
 
   async addAudit(event) {

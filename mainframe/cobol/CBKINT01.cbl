@@ -53,6 +53,18 @@
                         LAST_INT_DATE = CURRENT DATE
                   WHERE CURRENT OF C-ACCT
                END-EXEC
+               EXEC SQL
+                 INSERT INTO AETHR.TXN
+                   (TXN_ID, ACCT_NO, TXN_TS, DR_CR, AMOUNT,
+                    BAL_AFTER, NARRATIVE, CHANNEL, RELATED_ACCT,
+                    PROGRAM_ID, TELLER_ID)
+                 VALUES
+                   ('T' || DIGITS(DECIMAL(NEXT VALUE FOR
+                     AETHR.TXN_SEQ, 11, 0)),
+                    :HV-ACCT, CURRENT TIMESTAMP, 'C',
+                    :HV-INTEREST, :HV-BALANCE, 'Interest accrual',
+                    'JES', NULL, 'CBKINT01', 'EODBATCH')
+               END-EXEC
            END-IF.
        E-CLOSE.
            EXEC SQL CLOSE C-ACCT END-EXEC.
