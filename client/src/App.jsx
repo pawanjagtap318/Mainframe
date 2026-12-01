@@ -378,7 +378,7 @@ function Batch({ token, act, busy, revision }) {
   const jobs = [
     { name: 'EODINT', program: 'CBKINT01', title: 'Interest accrual', desc: 'Cursor-based daily accrual · updates eligible active accounts', icon: Activity },
     { name: 'STMTGEN', program: 'CBKSTM01', title: 'Statement generation', desc: 'Read-only customer statement extract · last 8 movements', icon: FileCode2 },
-    { name: 'DB2COPY', program: 'DSNUTILB', title: 'Image copy', desc: 'DB2 tablespace copy report · utility simulation', icon: Database }
+    { name: 'DB2COPY', program: 'DSNUTILB', title: 'Image copy simulation', desc: 'Records a simulated copy report only · no Db2 backup is taken', icon: Database }
   ];
   const run = async (job) => {
     const result = await act(() => request(`/jobs/${job.name}`, token, { method: 'POST', body: JSON.stringify({}) }), `${job.name} completed with return code 00.`);

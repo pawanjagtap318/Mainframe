@@ -144,6 +144,7 @@ const statement = ledger.runJob('STMTGEN', operator);
 assert(statement.program === 'CBKSTM01' && statement.spool.at(-1).includes('NO BALANCE'), 'STMTGEN is read only');
 const copy = ledger.runJob('DB2COPY', operator);
 assert(copy.program === 'DSNUTILB' && copy.job.RETURN_CODE === 0, 'DB2COPY logs utility RC 00');
+assert(copy.message.includes('NO DATABASE BACKUP WAS TAKEN') && copy.spool.some((line) => line.includes('SIMULATION ONLY')), 'DB2COPY report clearly states that it does not take a backup');
 const blocked = throws(() => ledger.runJob('EODINT', teller));
 assert(blocked?.code === 'E08', 'a teller cannot submit JCL');
 

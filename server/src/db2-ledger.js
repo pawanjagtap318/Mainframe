@@ -1,5 +1,4 @@
 import { Ledger } from './ledger.js';
-import { fail } from './errors.js';
 
 const ACCOUNT_COLUMNS = [
   'ACCT_NO', 'CUST_ID', 'ACCT_TYPE', 'BALANCE', 'RATE', 'STATUS',
@@ -241,12 +240,7 @@ class Db2Ledger {
   inquire(acctNo, user) { return this.withLedger('inquire', [acctNo, user]); }
   transfer(input, user) { return this.withLedger('transfer', [input, user], true); }
   openAccount(input, user) { return this.withLedger('openAccount', [input, user], true); }
-  runJob(jobName, user) {
-    if (user.role === 'operator' && String(jobName || '').toUpperCase() === 'DB2COPY') {
-      throw fail('E07', 'DB2COPY uses the z/OS DSNUTILB utility and cannot run against Db2 Community. Submit mainframe/jcl/DB2COPY.jcl on an authorized z/OS system.');
-    }
-    return this.withLedger('runJob', [jobName, user], true);
-  }
+  runJob(jobName, user) { return this.withLedger('runJob', [jobName, user], true); }
   listJobs() { return this.withLedger('listJobs', []); }
   catalog() { return this.withLedger('catalog', []); }
   query(sql) { return this.withLedger('query', [sql]); }

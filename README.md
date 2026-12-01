@@ -102,9 +102,10 @@ customer onboarding allocates an ID from `CUSTOMER_SEQ` and writes `CUSTOMER`
 with pending KYC; transfers and account opening commit their account and
 transaction changes together.
 `EODINT` updates balances and inserts interest transaction rows in one
-transaction. `STMTGEN` reads Db2 and records its job report. `DB2COPY` is a
-z/OS `DSNUTILB` utility and is not available against Db2 Community; use the
-provided JCL only on an authorized z/OS system.
+transaction. `STMTGEN` reads Db2 and records its job report. In the local app,
+`DB2COPY` submits a simulation and records the report in `BATCH_RUN`; it does
+not make a Db2 backup. The supplied `DB2COPY.jcl` is a z/OS `DSNUTILB` example
+and can run only on an authorized z/OS system.
 
 The COBOL and JCL examples use a z/OS Db2 subsystem and require the z/OS
 compiler, CICS/JES environment, precompile/bind setup, and site-specific
